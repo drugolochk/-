@@ -1,0 +1,17 @@
+[project]
+name = "qiwi-wallet-api-tests"
+version = "0.1.0"
+description = "API-тесты QIWI Wallet (тестовое задание QA, Playwright)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pytest>=8.2",
+    "playwright>=1.49",
+    "pytest-playwright>=0.5",
+    "pytest-html>=4.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["playwright_tests"]
+addopts = "-v"

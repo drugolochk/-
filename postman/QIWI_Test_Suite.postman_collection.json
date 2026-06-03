@@ -1,0 +1,514 @@
+{
+  "info": {
+    "name": "QIWI Wallet API — Test Suite",
+    "description": "Тестовое задание QA Engineer. Коллекция проверяет: доступность сервиса, баланс кошелька, создание и исполнение платежа.",
+    "_postman_id": "qiwi-wallet-test-suite-v1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://edge.qiwi.com",
+      "type": "string",
+      "description": "Базовый URL QIWI API"
+    },
+    {
+      "key": "token",
+      "value": "YOUR_TOKEN_HERE",
+      "type": "string",
+      "description": "Bearer-токен из личного кабинета QIWI"
+    },
+    {
+      "key": "wallet",
+      "value": "79161234567",
+      "type": "string",
+      "description": "Номер вашего кошелька без знака +"
+    },
+    {
+      "key": "target_wallet",
+      "value": "79161111111",
+      "type": "string",
+      "description": "Номер кошелька получателя (для платежей)"
+    },
+    {
+      "key": "txn_id",
+      "value": "",
+      "type": "string",
+      "description": "ID транзакции (заполняется автоматически после создания платежа)"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Доступность сервиса",
+      "description": "Проверка того, что QIWI API отвечает и возвращает корректный формат данных.",
+      "item": [
+        {
+          "name": "1.1 Профиль пользователя (проверка доступности)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Тест 1: Сервис отвечает (не 5xx)",
+                  "pm.test('Сервис доступен — статус не 5xx', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 401, 403]);",
+                  "});",
+                  "",
+                  "// Тест 2: Content-Type = application/json",
+                  "pm.test('Content-Type содержит application/json', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+                  "});",
+                  "",
+                  "// Тест 3: Тело является валидным JSON",
+                  "pm.test('Тело ответа — валидный JSON', function () {",
+                  "    pm.response.to.be.json;",
+                  "});",
+                  "",
+                  "// Тест 4: При статусе 200 — схема ответа корректна",
+                  "pm.test('При 200 — схема ответа содержит ожидаемые ключи', function () {",
+                  "    if (pm.response.code === 200) {",
+                  "        const body = pm.response.json();",
+                  "        const expectedKeys = ['authInfo', 'contractInfo', 'userInfo'];",
+                  "        const presentKeys = expectedKeys.filter(k => body.hasOwnProperty(k));",
+                  "        pm.expect(presentKeys.length).to.be.greaterThan(0);",
+                  "    } else {",
+                  "        pm.test.skip('Статус не 200, проверка схемы пропущена');",
+                  "    }",
+                  "});",
+                  "",
+                  "// Тест 5: Время ответа < 10 секунд",
+                  "pm.test('Время ответа менее 10 секунд', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(10000);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/person-profile/v1/profile/current?authInfoEnabled=true&contractInfoEnabled=true&userInfoEnabled=true",
+              "host": ["{{base_url}}"],
+              "path": ["person-profile", "v1", "profile", "current"],
+              "query": [
+                { "key": "authInfoEnabled", "value": "true" },
+                { "key": "contractInfoEnabled", "value": "true" },
+                { "key": "userInfoEnabled", "value": "true" }
+              ]
+            },
+            "description": "GET профиля пользователя. Используется как health-check: лёгкий read-only запрос, не несущий побочных эффектов."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Баланс кошелька",
+      "description": "Проверка запроса баланса. Баланс всегда должен быть > 0.",
+      "item": [
+        {
+          "name": "2.1 Список балансов",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Тест 1: HTTP 200",
+                  "pm.test('Статус ответа — 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// Тест 2: Поле accounts присутствует и является массивом",
+                  "pm.test('Поле accounts присутствует и является массивом', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property('accounts');",
+                  "    pm.expect(body.accounts).to.be.an('array');",
+                  "    pm.expect(body.accounts.length).to.be.greaterThan(0);",
+                  "});",
+                  "",
+                  "// Тест 3: Схема первого счёта",
+                  "pm.test('Счёт содержит обязательные поля', function () {",
+                  "    const body = pm.response.json();",
+                  "    if (body.accounts && body.accounts.length > 0) {",
+                  "        const account = body.accounts[0];",
+                  "        const required = ['alias', 'fsAlias', 'bankAlias', 'title', 'type', 'balance', 'currency', 'defaultAccount'];",
+                  "        required.forEach(field => {",
+                  "            pm.expect(account).to.have.property(field);",
+                  "        });",
+                  "    }",
+                  "});",
+                  "",
+                  "// Тест 4: Баланс хотя бы одного счёта > 0 (ключевое бизнес-правило)",
+                  "pm.test('Баланс хотя бы одного счёта больше 0', function () {",
+                  "    const body = pm.response.json();",
+                  "    const accounts = body.accounts || [];",
+                  "    const positiveBalance = accounts.some(a => {",
+                  "        const balance = a.balance;",
+                  "        return balance && typeof balance === 'object' && balance.amount > 0;",
+                  "    });",
+                  "    pm.expect(positiveBalance).to.be.true;",
+                  "});",
+                  "",
+                  "// Тест 5: Рублёвый счёт (currency = 643) присутствует",
+                  "pm.test('Присутствует рублёвый счёт (currency=643)', function () {",
+                  "    const body = pm.response.json();",
+                  "    const rubAccount = (body.accounts || []).find(a => a.currency === 643);",
+                  "    pm.expect(rubAccount).to.not.be.undefined;",
+                  "});",
+                  "",
+                  "// Тест 6: Есть счёт по умолчанию",
+                  "pm.test('Есть счёт с defaultAccount=true', function () {",
+                  "    const body = pm.response.json();",
+                  "    const def = (body.accounts || []).find(a => a.defaultAccount === true);",
+                  "    pm.expect(def).to.not.be.undefined;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/funding-sources/v2/persons/{{wallet}}/accounts",
+              "host": ["{{base_url}}"],
+              "path": ["funding-sources", "v2", "persons", "{{wallet}}", "accounts"]
+            },
+            "description": "Возвращает список балансов кошелька. Ключевое условие: баланс > 0."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Создание платежа",
+      "description": "Создание платежа на 1 рубль (перевод на QIWI-кошелёк, provider 99).",
+      "item": [
+        {
+          "name": "3.1 Создать платёж на 1 руб",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Генерируем уникальный ID транзакции",
+                  "const txnId = Date.now().toString() + Math.floor(Math.random() * 1000).toString();",
+                  "pm.environment.set('new_txn_id', txnId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Тест 1: HTTP 200",
+                  "pm.test('Статус ответа — 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// Тест 2: Схема ответа",
+                  "pm.test('Ответ содержит обязательные поля', function () {",
+                  "    const body = pm.response.json();",
+                  "    const required = ['id', 'terms', 'fields', 'sum', 'source', 'transaction'];",
+                  "    required.forEach(field => {",
+                  "        pm.expect(body).to.have.property(field);",
+                  "    });",
+                  "});",
+                  "",
+                  "// Тест 3: transaction.id присутствует",
+                  "pm.test('transaction.id присутствует и не null', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.transaction).to.have.property('id');",
+                  "    pm.expect(body.transaction.id).to.not.be.null;",
+                  "    // Сохраняем ID для следующего запроса",
+                  "    pm.collectionVariables.set('txn_id', body.transaction.id);",
+                  "});",
+                  "",
+                  "// Тест 4: Статус транзакции — Accepted",
+                  "pm.test('transaction.state.code === Accepted', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.transaction.state.code).to.equal('Accepted');",
+                  "});",
+                  "",
+                  "// Тест 5: Сумма в ответе = 1 рубль",
+                  "pm.test('Сумма в ответе = 1.00 RUB (currency 643)', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(parseFloat(body.sum.amount)).to.equal(1.00);",
+                  "    pm.expect(String(body.sum.currency)).to.equal('643');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{new_txn_id}}\",\n  \"sum\": {\n    \"amount\": 1.00,\n    \"currency\": \"643\"\n  },\n  \"paymentMethod\": {\n    \"type\": \"Account\",\n    \"accountId\": \"643\"\n  },\n  \"comment\": \"test payment 1 rub\",\n  \"fields\": {\n    \"account\": \"{{target_wallet}}\"\n  }\n}",
+              "options": {
+                "raw": { "language": "json" }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/sinap/api/v2/terms/99/payments",
+              "host": ["{{base_url}}"],
+              "path": ["sinap", "api", "v2", "terms", "99", "payments"]
+            },
+            "description": "Создаёт P2P-перевод на 1 рубль. Provider ID 99 = перевод на QIWI-кошелёк. transaction.id сохраняется в переменную коллекции txn_id для следующих запросов."
+          },
+          "response": []
+        },
+        {
+          "name": "3.2 Создать платёж — 401 без токена (негатив)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Запрос без токена возвращает 401', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"999000000\",\n  \"sum\": {\"amount\": 1.00, \"currency\": \"643\"},\n  \"paymentMethod\": {\"type\": \"Account\", \"accountId\": \"643\"},\n  \"fields\": {\"account\": \"{{target_wallet}}\"}\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/sinap/api/v2/terms/99/payments",
+              "host": ["{{base_url}}"],
+              "path": ["sinap", "api", "v2", "terms", "99", "payments"]
+            },
+            "description": "Негативный тест: запрос без Authorization должен вернуть 401."
+          },
+          "response": []
+        },
+        {
+          "name": "3.3 Создать платёж с суммой 0 (негатив)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Платёж с суммой 0 отклоняется', function () {",
+                  "    const code = pm.response.code;",
+                  "    if (code === 200) {",
+                  "        // Если 200 — ищем признак ошибки в теле",
+                  "        const body = pm.response.json();",
+                  "        const hasError = body.hasOwnProperty('errorCode') || body.hasOwnProperty('error') || body.hasOwnProperty('message');",
+                  "        pm.expect(hasError).to.be.true;",
+                  "    } else {",
+                  "        pm.expect(code).to.be.oneOf([400, 409, 422]);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"000111000111\",\n  \"sum\": {\"amount\": 0, \"currency\": \"643\"},\n  \"paymentMethod\": {\"type\": \"Account\", \"accountId\": \"643\"},\n  \"fields\": {\"account\": \"{{target_wallet}}\"}\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/sinap/api/v2/terms/99/payments",
+              "host": ["{{base_url}}"],
+              "path": ["sinap", "api", "v2", "terms", "99", "payments"]
+            },
+            "description": "Негативный тест: платёж с суммой 0 должен быть отклонён."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Исполнение платежа",
+      "description": "Проверка статуса созданного платежа. txn_id берётся из переменной коллекции, заполненной в п. 3.1.",
+      "item": [
+        {
+          "name": "4.1 Информация о транзакции по ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Тест 1: HTTP 200",
+                  "pm.test('Статус ответа — 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// Тест 2: Схема транзакции",
+                  "pm.test('Транзакция содержит обязательные поля', function () {",
+                  "    const body = pm.response.json();",
+                  "    const required = ['txnId', 'personId', 'date', 'errorCode', 'error',",
+                  "                      'status', 'type', 'statusText', 'trmTxnId', 'account',",
+                  "                      'sum', 'commission', 'total', 'provider', 'comment'];",
+                  "    required.forEach(field => {",
+                  "        pm.expect(body, `Поле ${field} отсутствует`).to.have.property(field);",
+                  "    });",
+                  "});",
+                  "",
+                  "// Тест 3: Статус транзакции финальный или WAITING",
+                  "pm.test('Статус транзакции — допустимое значение', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.be.oneOf(['WAITING', 'SUCCESS', 'ERROR']);",
+                  "});",
+                  "",
+                  "// Тест 4: txnId в ответе совпадает с запрошенным",
+                  "pm.test('txnId в ответе совпадает с запрошенным', function () {",
+                  "    const body = pm.response.json();",
+                  "    const requestedId = pm.collectionVariables.get('txn_id');",
+                  "    if (requestedId) {",
+                  "        pm.expect(String(body.txnId)).to.equal(String(requestedId));",
+                  "    } else {",
+                  "        pm.expect(body.txnId).to.not.be.undefined;",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payment-history/v1/transactions/{{txn_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["payment-history", "v1", "transactions", "{{txn_id}}"]
+            },
+            "description": "Получение информации о транзакции по ID. txn_id должен быть заполнен после выполнения запроса 3.1."
+          },
+          "response": []
+        },
+        {
+          "name": "4.2 История платежей (транзакция в истории)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Тест 1: HTTP 200",
+                  "pm.test('Статус ответа — 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// Тест 2: Поле data присутствует",
+                  "pm.test('Ответ содержит поле data', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property('data');",
+                  "    pm.expect(body.data).to.be.an('array');",
+                  "});",
+                  "",
+                  "// Тест 3: Созданная транзакция присутствует в истории",
+                  "pm.test('Созданная транзакция есть в истории', function () {",
+                  "    const body = pm.response.json();",
+                  "    const savedTxnId = pm.collectionVariables.get('txn_id');",
+                  "    if (!savedTxnId) {",
+                  "        pm.test.skip('txn_id не задан, тест пропущен');",
+                  "        return;",
+                  "    }",
+                  "    const ids = (body.data || []).map(t => String(t.txnId));",
+                  "    pm.expect(ids).to.include(String(savedTxnId));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payment-history/v2/persons/{{wallet}}/payments?rows=10&operation=OUT",
+              "host": ["{{base_url}}"],
+              "path": ["payment-history", "v2", "persons", "{{wallet}}", "payments"],
+              "query": [
+                { "key": "rows", "value": "10" },
+                { "key": "operation", "value": "OUT" }
+              ]
+            },
+            "description": "Получение последних 10 исходящих платежей. Проверяем, что созданная транзакция отображается в истории."
+          },
+          "response": []
+        },
+        {
+          "name": "4.3 Несуществующая транзакция — 404 (негатив)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Несуществующая транзакция возвращает 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payment-history/v1/transactions/999999999999999999",
+              "host": ["{{base_url}}"],
+              "path": ["payment-history", "v1", "transactions", "999999999999999999"]
+            },
+            "description": "Негативный тест: запрос несуществующей транзакции должен вернуть 404."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
